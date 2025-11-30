@@ -1,0 +1,338 @@
+<!--
+NameLab — Premium ChatGPT-style Frontend
+Features included in this single-file deliverable:
+- Premium glassmorphic UI + neon accents
+- ChatGPT-style chat bubbles + sidebar workspace
+- Animations: bubble slide, shimmer, letter-by-letter AI typing
+- Sidebar features: New convo, Favorites, History, Templates, Settings
+- Save conversations & favorites in localStorage
+- Theme toggle (dark / soft) and UI settings (tone/style, model count)
+- Calls backend at /api/generate (POST) with payload {idea,style,tone,count}
+
+How to use:
+1. Save as `index.html` in a folder.
+2. Open in browser (Chrome recommended) or serve with a static server.
+3. Make sure your backend is running at http://localhost:4000/api/generate or update API_BASE constant below.
+
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NameLab — Premium AI Name Generator</title>
+
+  <style>
+    /* ====== Vars ====== */
+    :root{
+      --bg-1: #071022; --bg-2: #0b1224; --card: rgba(255,255,255,0.04);
+      --glass: rgba(255,255,255,0.06); --muted: #9aa4b2; --accent: #7c5cff;
+      --accent-2: #36d1dc; --success: #34d399; --danger:#fb7185;
+      --radius: 14px; --glass-border: rgba(255,255,255,0.06);
+      --shadow: 0 8px 30px rgba(2,6,23,0.6);
+    }
+
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue';
+      background: radial-gradient(1200px 600px at 10% 20%, rgba(124,92,255,0.08), transparent),
+                  linear-gradient(180deg,var(--bg-1),var(--bg-2));
+      color: #e6eef8; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+      display:flex; height:100vh; gap:18px; padding:18px;
+    }
+
+    /* ===== Sidebar ===== */
+    .sidebar{
+      width:280px; min-width:220px; max-width:320px; border-radius:16px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0.015));
+      border:1px solid var(--glass-border); box-shadow:var(--shadow); padding:18px; display:flex; flex-direction:column; gap:14px;
+      backdrop-filter: blur(10px);
+    }
+
+    .brand{display:flex; align-items:center; gap:12px}
+    .logo{width:44px; height:44px; border-radius:10px; background:linear-gradient(135deg,var(--accent),var(--accent-2)); display:flex; align-items:center; justify-content:center; font-weight:800}
+    .brand h2{margin:0; font-size:18px}
+    .brand p{margin:0; font-size:12px; color:var(--muted)}
+
+    .side-btn{padding:10px 12px; border-radius:10px; background:transparent; color:inherit; border:1px solid transparent; cursor:pointer; display:flex; align-items:center; gap:10px}
+    .side-btn:hover{background:rgba(255,255,255,0.02); border-color:rgba(255,255,255,0.04)}
+    .side-btn.active{background:linear-gradient(90deg, rgba(124,92,255,0.14), rgba(54,209,220,0.06)); border-color:rgba(124,92,255,0.18)}
+
+    .templates{display:flex; gap:8px; flex-direction:column}
+    .template{padding:8px; border-radius:10px; background:rgba(255,255,255,0.02); cursor:pointer; font-size:13px}
+
+    .sidebar-footer{margin-top:auto; display:flex; gap:8px; align-items:center}
+    .pill{padding:6px 10px; border-radius:999px; background:rgba(255,255,255,0.03); font-size:13px}
+
+    /* ===== Main container ===== */
+    .main{
+      flex:1; display:flex; flex-direction:column; gap:12px;
+    }
+
+    .topbar{display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-radius:12px; background:var(--glass); border:1px solid var(--glass-border); backdrop-filter:blur(6px)}
+    .top-left{display:flex; gap:12px; align-items:center}
+    .search-input{padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.03); color:inherit}
+
+    /* ===== Chat area ===== */
+    .workspace{flex:1; display:flex; gap:12px; min-height:0}
+    .chat-panel{flex:1; display:flex; flex-direction:column; border-radius:12px; overflow:hidden; background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005)); border:1px solid var(--glass-border);}
+
+    .conversation{flex:1; overflow:auto; padding:20px; display:flex; flex-direction:column; gap:12px}
+
+    .bubble{max-width:76%; padding:14px 16px; border-radius:12px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); line-height:1.45; font-size:15px}
+    .bubble.user{align-self:flex-end; background:linear-gradient(90deg,var(--accent),var(--accent-2)); color:white; border-bottom-right-radius:6px; transform-origin:100% 50%}
+    .bubble.bot{align-self:flex-start; background:rgba(255,255,255,0.03); color:var(--muted); border:1px solid rgba(255,255,255,0.03); border-bottom-left-radius:6px}
+
+    /* bubble animations */
+    .bubble.enter{animation:slideIn .28s cubic-bezier(.2,.9,.3,1)}
+    @keyframes slideIn{from{opacity:0; transform:translateY(10px) scale(.995)} to{opacity:1; transform:translateY(0) scale(1)}}
+
+    /* typing shimmer */
+    .shimmer{display:inline-block; height:14px; width:80px; background:linear-gradient(90deg, rgba(255,255,255,0.06), rgba(255,255,255,0.12), rgba(255,255,255,0.06)); border-radius:6px; animation:shimmer 1.2s linear infinite}
+    @keyframes shimmer{0%{transform:translateX(-20px)}50%{transform:translateX(20px)}100%{transform:translateX(-20px)}}
+
+    /* Input area */
+    .composer{padding:12px; display:flex; gap:10px; align-items:center; border-top:1px solid rgba(255,255,255,0.02); background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005))}
+    .composer textarea{flex:1; resize:none; min-height:44px; max-height:140px; padding:12px; border-radius:10px; border:1px solid rgba(255,255,255,0.03); background:rgba(255,255,255,0.02); color:inherit}
+    .send{background:linear-gradient(90deg,var(--accent),var(--accent-2)); color:white; border:none; padding:10px 16px; border-radius:10px; cursor:pointer}
+
+    /* right panel */
+    .right-panel{width:320px; min-width:260px; border-radius:12px; padding:12px; background:var(--glass); border:1px solid var(--glass-border);}
+    .right-panel h4{margin:6px 0 10px}
+    .setting{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0}
+
+    /* small utilities */
+    .chip{padding:6px 10px; border-radius:999px; background:rgba(255,255,255,0.03); font-size:13px}
+    .fav{color:var(--danger)}
+
+    /* responsive */
+    @media (max-width:980px){
+      body{flex-direction:column;padding:12px}
+      .sidebar{width:100%; display:flex; flex-direction:row; overflow:auto}
+      .workspace{flex-direction:column}
+      .right-panel{width:100%}
+    }
+  </style>
+</head>
+<body>
+
+  <div class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="logo">NL</div>
+      <div>
+        <h2>NameLab</h2>
+        <p>AI Name Generator — premium</p>
+      </div>
+    </div>
+
+    <button class="side-btn active" data-action="new" id="btn-new">🆕 New</button>
+    <button class="side-btn" data-action="favorites" id="btn-favs">⭐ Favorites</button>
+    <button class="side-btn" data-action="history" id="btn-history">🕘 History</button>
+
+    <div style="margin-top:6px">
+      <div style="font-size:13px; color:var(--muted); margin-bottom:8px">Templates</div>
+      <div class="templates">
+        <div class="template" data-tpl="Tech startup">Tech startup</div>
+        <div class="template" data-tpl="Mobile App">Mobile App</div>
+        <div class="template" data-tpl="Hardware product">Hardware product</div>
+        <div class="template" data-tpl="College project">College project</div>
+      </div>
+    </div>
+
+    <div style="margin-top:auto; display:flex; flex-direction:column; gap:8px">
+      <div style="font-size:13px; color:var(--muted)">Account — Guest</div>
+      <div style="display:flex; gap:8px">
+        <div class="pill">Free tier</div>
+        <button class="side-btn" id="btn-export">⬇ Export</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="top-left">
+        <div style="font-weight:700; font-size:16px">NameLab — Chat</div>
+        <input id="quick" class="search-input" placeholder="Quick search in conversation..." />
+      </div>
+      <div style="display:flex; gap:10px; align-items:center">
+        <div class="chip" id="modelChip">Model: gpt-4o-mini</div>
+        <div class="chip" id="countChip">Count: 6</div>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <div class="chat-panel">
+        <div class="conversation" id="conversation"></div>
+        <div class="composer">
+          <textarea id="composer" placeholder="Describe your product or keywords... (e.g., smart dustbin for colleges)"></textarea>
+          <div style="display:flex; flex-direction:column; gap:8px">
+            <select id="styleSel">
+              <option>Modern</option>
+              <option>Luxury</option>
+              <option>Mythic</option>
+              <option>Playful</option>
+            </select>
+            <button class="send" id="sendBtn">Generate</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="right-panel" id="rightPanel">
+        <h4>Settings</h4>
+        <div class="setting"><div>Tone</div><select id="toneSel"><option>Neutral</option><option>Friendly</option><option>Professional</option><option>Edgy</option></select></div>
+        <div class="setting"><div>Count</div><input id="countSel" type="number" min="3" max="20" value="6" style="width:76px;padding:6px;border-radius:8px;background:transparent;border:1px solid rgba(255,255,255,0.04)"/></div>
+        <div class="setting"><div>Theme</div><select id="themeSel"><option>Dark</option><option>Soft</option></select></div>
+
+        <hr style="border:0;height:1px;background:rgba(255,255,255,0.03);margin:12px 0"/>
+        <h4>Favorites</h4>
+        <div id="favList" style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto"></div>
+
+        <hr style="border:0;height:1px;background:rgba(255,255,255,0.03);margin:12px 0"/>
+        <h4>History</h4>
+        <div id="histList" style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // ======= Configuration =======
+  const API_BASE = 'http://localhost:4000'; // update if needed
+
+  // DOM refs
+  const conversation = document.getElementById('conversation');
+  const composer = document.getElementById('composer');
+  const sendBtn = document.getElementById('sendBtn');
+  const styleSel = document.getElementById('styleSel');
+  const toneSel = document.getElementById('toneSel');
+  const countSel = document.getElementById('countSel');
+  const favList = document.getElementById('favList');
+  const histList = document.getElementById('histList');
+  const themeSel = document.getElementById('themeSel');
+
+  // state
+  let conversations = JSON.parse(localStorage.getItem('nl_convos')||'[]');
+  let favorites = JSON.parse(localStorage.getItem('nl_favs')||'[]');
+
+  // initialize lists
+  function renderFavs(){
+    favList.innerHTML='';
+    if(favorites.length===0) favList.innerHTML='<div style="color:var(--muted)">No favorites yet</div>';
+    favorites.slice().reverse().forEach(f=>{
+      const d=document.createElement('div'); d.className='template'; d.textContent=f.name+' — '+(f.tagline||'');
+      d.onclick=()=>{navigator.clipboard.writeText(f.name); alert('Copied: '+f.name)}; favList.appendChild(d);
+    });
+  }
+  function renderHist(){
+    histList.innerHTML='';
+    if(conversations.length===0) histList.innerHTML='<div style="color:var(--muted)">No history yet</div>';
+    conversations.slice().reverse().forEach(h=>{
+      const el=document.createElement('div'); el.className='template'; el.textContent=h.query; el.onclick=()=>{loadConversation(h)}; histList.appendChild(el);
+    });
+  }
+
+  function saveState(){ localStorage.setItem('nl_favs', JSON.stringify(favorites)); localStorage.setItem('nl_convos', JSON.stringify(conversations)); }
+
+  renderFavs(); renderHist();
+
+  // Sidebar template quick-fill
+  document.querySelectorAll('.template').forEach(el=>el.addEventListener('click', e=>{ composer.value = el.dataset.tpl || el.textContent; composer.focus(); }));
+
+  // New / fav / history buttons
+  document.getElementById('btn-new').onclick = ()=>{ conversation.innerHTML=''; composer.value=''; }
+  document.getElementById('btn-favs').onclick = ()=>{ alert('Open side panel favorites on the right — already visible') }
+
+  // export
+  document.getElementById('btn-export').onclick = ()=>{
+    const blob = new Blob([JSON.stringify({favorites, conversations},null,2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href=url; a.download='namelab_backup.json'; a.click(); URL.revokeObjectURL(url);
+  }
+
+  // send handler
+  sendBtn.addEventListener('click', handleSend);
+  composer.addEventListener('keydown', (e)=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); handleSend(); } });
+
+  async function handleSend(){
+    const text = composer.value.trim(); if(!text){ composer.focus(); return }
+    addMessage(text,'user'); composer.value='';
+
+    // push conversation state
+    const convoObj = { query:text, meta:{style:styleSel.value, tone:toneSel.value, count: Number(countSel.value)}, ts:Date.now(), results:[] };
+    conversations.push(convoObj); saveState(); renderHist();
+
+    // show typing bubble
+    const typingEl = addMessage('','bot', true);
+
+    // call backend
+    try{
+      const payload = { idea: text, style: styleSel.value, tone: toneSel.value, count: Number(countSel.value) };
+      const resp = await fetch(API_BASE + '/api/generate', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      if(!resp.ok) throw new Error('bad');
+      const json = await resp.json();
+      const data = json.data || [];
+      // attach results to convo
+      convoObj.results = data; saveState(); renderHist();
+      // remove typing bubble and show typed text letter-by-letter
+      typingEl.remove();
+
+      // format output beautifully
+      const sb = data.map((it, i)=>`• ${it.name}\n   → ${it.tagline || ''}\n   → ${it.meaning || ''}`).join('\n\n');
+      await typeBotMessage(sb);
+
+      // allow saving individual result to fav
+      data.forEach(d=>{
+        const el = document.createElement('div'); el.className='template'; el.textContent = d.name + (d.tagline?(' — '+d.tagline):'');
+        el.onclick = ()=>{ favorites.push(d); saveState(); renderFavs(); alert('Saved to favorites: '+d.name) };
+        // append a tiny click reminder in right panel (optional)
+      });
+
+    }catch(err){
+      console.error(err); typingEl.remove(); addMessage('Server error — check backend at '+API_BASE,'bot');
+    }
+  }
+
+  // add message helper
+  function addMessage(text, who='bot', typing=false){
+    const el = document.createElement('div'); el.className='bubble '+(who==='user'?'user':'bot')+' enter';
+    if(typing){ const s=document.createElement('div'); s.className='shimmer'; el.appendChild(s); conversation.appendChild(el); conversation.scrollTop = conversation.scrollHeight; return el; }
+    el.textContent = text; conversation.appendChild(el); conversation.scrollTop = conversation.scrollHeight; return el;
+  }
+
+  // typing effect
+  function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+  async function typeBotMessage(text){
+    const el = document.createElement('div'); el.className='bubble bot enter'; conversation.appendChild(el); conversation.scrollTop = conversation.scrollHeight;
+    let i=0; while(i<text.length){
+      el.textContent = text.slice(0,i+1);
+      i++;
+      // variable speed for punctuation
+      const ch = text[i];
+      let delay = 12 + Math.random()*10;
+      if(ch==='.'||ch==='\n') delay = 40 + Math.random()*60;
+      await sleep(delay);
+      conversation.scrollTop = conversation.scrollHeight;
+    }
+    // after finished, add action buttons under message
+    const actions = document.createElement('div'); actions.style.marginTop='8px'; actions.style.display='flex'; actions.style.gap='8px';
+    const copy = document.createElement('button'); copy.className='side-btn'; copy.textContent='Copy all'; copy.onclick = ()=>{ navigator.clipboard.writeText(text); alert('copied') };
+    const saveAll = document.createElement('button'); saveAll.className='side-btn'; saveAll.textContent='Save all to favorites'; saveAll.onclick = ()=>{ try{ const lines = text.split('\n').filter(l=>l.startsWith('• ')); lines.forEach((ln)=>{ const name = ln.replace('• ','').trim(); favorites.push({name}); }); saveState(); renderFavs(); alert('Saved all names to favorites') }catch(e){ alert('fail') } };
+    actions.appendChild(copy); actions.appendChild(saveAll);
+    el.appendChild(actions);
+  }
+
+  // load convo into UI (show its query and results)
+  function loadConversation(h){ conversation.innerHTML=''; addMessage(h.query,'user'); const formatted = (h.results || []).map(it=>`• ${it.name}\n   → ${it.tagline || ''}\n   → ${it.meaning || ''}`).join('\n\n'); if(formatted) addMessage(formatted,'bot'); }
+
+  // theme change
+  themeSel.addEventListener('change', ()=>{
+    if(themeSel.value==='Soft') document.body.style.background = 'linear-gradient(180deg, #f6f8ff, #eef2ff)'; else document.body.style.background = 'linear-gradient(180deg,var(--bg-1),var(--bg-2))';
+  });
+
+  // initial small sample message
+  addMessage('Hey — describe your idea and I will generate brandable names, taglines, and short meanings. Press Enter to send.','bot');
+
+</script>
+</body>
+</html>
